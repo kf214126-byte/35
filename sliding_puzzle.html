@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>滑動拼圖遊戲</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #f5f5f2;
+    color: #1a1a18;
+    min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .puzzle-wrap {
+    padding: 2rem;
+    display: flex; flex-direction: column; align-items: center; gap: 1.5rem;
+    background: #fff;
+    border-radius: 16px;
+    border: 0.5px solid #ddd;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+  }
+  h1 { font-size: 20px; font-weight: 500; color: #1a1a18; }
+  .info-bar { display: flex; gap: 2rem; }
+  .stat { text-align: center; }
+  .stat-label { font-size: 12px; color: #888; margin-bottom: 2px; }
+  .stat-val { font-size: 22px; font-weight: 500; color: #1a1a18; }
+  .board {
+    display: grid; gap: 4px;
+    background: #e8e6e0;
+    padding: 8px;
+    border-radius: 12px;
+    border: 0.5px solid #ccc;
+  }
+  .tile {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 500; cursor: pointer;
+    background: #fff;
+    color: #1a1a18;
+    border: 0.5px solid #bbb;
+    border-radius: 6px;
+    transition: transform 0.1s, background 0.1s;
+    user-select: none;
+  }
+  .tile:hover:not(.empty):not(.correct) { background: #e6f1fb; color: #185fa5; }
+  .tile.empty { background: transparent; border-color: transparent; cursor: default; }
+  .tile.correct { background: #eaf3de; color: #3b6d11; border-color: #97c459; }
+  .tile.moving { transform: scale(0.92); }
+  .controls { display: flex; gap: 8px; }
+  .btn {
+    padding: 8px 20px; font-size: 14px;
+    border-radius: 8px; border: 0.5px solid #bbb;
+    background: #fff; color: #1a1a18; cursor: pointer;
+  }
+  .btn:hover { background: #f0efe8; }
+  .btn.primary { background: #534ab7; color: #fff; border-color: #534ab7; }
+  .btn.primary:hover { background: #3c3489; }
+  .size-btns { display: flex; gap: 6px; align-items: center; }
+  .size-btn {
+    padding: 5px 14px; font-size: 13px;
+    border-radius: 8px; border: 0.5px solid #bbb;
+    background: #fff; color: #888; cursor: pointer;
+  }
+  .size-btn.active { background: #eeedfe; color: #534ab7; border-color: #afa9ec; }
+  .win-msg {
+    font-size: 16px; font-weight: 500; color: #3b6d11;
+    background: #eaf3de; padding: 10px 24px;
+    border-radius: 8px; border: 0.5px solid #97c459;
+    display: none;
+  }
+  .hint-text { font-size: 12px; color: #888; text-align: center; max-width: 280px; }
+</style>
+</head>
+<body>
+<div class="puzzle-wrap">
+  <h1>滑動拼圖</h1>
+
+  <div class="size-btns">
+    <span style="font-size:13px;color:#888;">大小：</span>
+    <button class="size-btn active" onclick="setSize(3)">3×3</button>
+    <button class="size-btn" onclick="setSize(4)">4×4</button>
+    <button class="size-btn" onclick="setSize(5)">5×5</button>
+  </div>
+
+  <div class="info-bar">
+    <div class="stat"><div class="stat-label">移動次數</div><div class="stat-val" id="moves">0</div></div>
+    <div class="stat"><div class="stat-label">時間</div><div class="stat-val" id="timer">0:00</div></div>
+    <div class="stat"><div class="stat-label">最佳紀錄</div><div class="stat-val" id="best">--</div></div>
+  </div>
+
+  <div class="board" id="board"></div>
+
+  <div class="win-msg" id="win-msg">🎉 恭喜完成！</div>
+
+  <div class="controls">
+    <button class="btn primary" onclick="newGame()">新遊戲</button>
+    <button class="btn" onclick="showHint()">提示</button>
+  </div>
+
+  <div class="hint-text">點擊空格旁的數字移動，將數字排列為 1, 2, 3... 的順序</div>
+</div>
+
+<script>
+let size = 3;
+let tiles = [];
+let emptyIdx = size * size - 1;
+let moves = 0;
+let seconds = 0;
+let timerInterval = null;
+let gameStarted = false;
+let bestTimes = {};
+
+function setSize(n) {
+  size = n;
+  document.querySelectorAll('.size-btn').forEach((b, i) => {
+    b.classList.toggle('active', [3, 4, 5][i] === n);
+  });
+  newGame();
+}
+
+function newGame() {
+  clearInterval(timerInterval);
+  seconds = 0;
+  moves = 0;
+  gameStarted = false;
+  document.getElementById('moves').textContent = '0';
+  document.getElementById('timer').textContent = '0:00';
+  document.getElementById('win-msg').style.display = 'none';
+  document.getElementById('best').textContent = bestTimes[size] ? formatTime(bestTimes[size]) : '--';
+
+  tiles = Array.from({ length: size * size - 1 }, (_, i) => i + 1);
+  tiles.push(0);
+
+  let attempts = 0;
+  do { shuffle(tiles); attempts++; } while (!isSolvable(tiles) && attempts < 1000);
+
+  emptyIdx = tiles.indexOf(0);
+  renderBoard();
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+function isSolvable(arr) {
+  let inv = 0;
+  const n = size;
+  for (let i = 0; i < arr.length; i++)
+    for (let j = i + 1; j < arr.length; j++)
+      if (arr[i] && arr[j] && arr[i] > arr[j]) inv++;
+  if (n % 2 === 1) return inv % 2 === 0;
+  const fromBottom = n - Math.floor(arr.indexOf(0) / n);
+  return (fromBottom % 2 === 0) ? (inv % 2 === 1) : (inv % 2 === 0);
+}
+
+function renderBoard() {
+  const board = document.getElementById('board');
+  const tileSize = size === 3 ? 80 : size === 4 ? 68 : 56;
+  board.style.gridTemplateColumns = `repeat(${size}, ${tileSize}px)`;
+  board.innerHTML = '';
+  tiles.forEach((val, idx) => {
+    const el = document.createElement('div');
+    el.className = 'tile' + (val === 0 ? ' empty' : '') + (val !== 0 && val === idx + 1 ? ' correct' : '');
+    el.style.width = tileSize + 'px';
+    el.style.height = tileSize + 'px';
+    if (val !== 0) { el.textContent = val; el.onclick = () => moveTile(idx); }
+    board.appendChild(el);
+  });
+}
+
+function moveTile(idx) {
+  const row = Math.floor(idx / size), col = idx % size;
+  const eRow = Math.floor(emptyIdx / size), eCol = emptyIdx % size;
+  const dr = Math.abs(row - eRow), dc = Math.abs(col - eCol);
+  if ((dr === 1 && dc === 0) || (dr === 0 && dc === 1)) {
+    if (!gameStarted) {
+      gameStarted = true;
+      timerInterval = setInterval(() => {
+        seconds++;
+        document.getElementById('timer').textContent = formatTime(seconds);
+      }, 1000);
+    }
+    const el = document.querySelectorAll('.tile')[idx];
+    el.classList.add('moving');
+    setTimeout(() => {
+      [tiles[idx], tiles[emptyIdx]] = [tiles[emptyIdx], tiles[idx]];
+      emptyIdx = idx;
+      moves++;
+      document.getElementById('moves').textContent = moves;
+      renderBoard();
+      checkWin();
+    }, 80);
+  }
+}
+
+function checkWin() {
+  const won = tiles.every((v, i) => i === size * size - 1 ? v === 0 : v === i + 1);
+  if (won) {
+    clearInterval(timerInterval);
+    if (!bestTimes[size] || seconds < bestTimes[size]) {
+      bestTimes[size] = seconds;
+      document.getElementById('best').textContent = formatTime(seconds);
+    }
+    document.getElementById('win-msg').style.display = 'block';
+  }
+}
+
+function formatTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return m + ':' + (sec < 10 ? '0' : '') + sec;
+}
+
+function showHint() {
+  const eR = Math.floor(emptyIdx / size), eC = emptyIdx % size;
+  const neighbors = [
+    { r: eR - 1, c: eC }, { r: eR + 1, c: eC },
+    { r: eR, c: eC - 1 }, { r: eR, c: eC + 1 }
+  ].filter(p => p.r >= 0 && p.r < size && p.c >= 0 && p.c < size);
+
+  let bestIdx = -1, bestScore = Infinity;
+  neighbors.forEach(p => {
+    const idx = p.r * size + p.c;
+    const val = tiles[idx];
+    if (!val) return;
+    const dist = Math.abs(p.r - Math.floor((val - 1) / size)) + Math.abs(p.c - (val - 1) % size);
+    if (dist < bestScore) { bestScore = dist; bestIdx = idx; }
+  });
+
+  if (bestIdx >= 0) {
+    const el = document.querySelectorAll('.tile')[bestIdx];
+    el.style.boxShadow = '0 0 0 2px #534ab7';
+    setTimeout(() => { el.style.boxShadow = ''; }, 1200);
+  }
+}
+
+newGame();
+</script>
+</body>
+</html>
